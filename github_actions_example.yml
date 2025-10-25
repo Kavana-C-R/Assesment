@@ -1,0 +1,85 @@
+# This is an optional GitHub Actions workflow that demonstrates CI/CD best practices
+# It can be placed in .github/workflows/ci.yml (for setting up automated testing)
+
+name: ETL Pipeline CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.10"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-cov pylint black
+
+      - name: Lint with pylint
+        run: |
+          pylint etl.py --disable=C0111,R0913 || true
+
+      - name: Check code formatting
+        run: |
+          black --check etl.py verify_db.py run_queries.py || true
+
+      - name: Download sample dataset (small)
+        run: |
+          wget https://files.grouplens.org/datasets/movielens/ml-latest-small.zip
+          unzip ml-latest-small.zip
+
+      - name: Run ETL pipeline (without API)
+        run: |
+          python etl.py
+        env:
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+
+      - name: Verify database
+        run: |
+          python verify_db.py
+
+      - name: Test queries
+        run: |
+          python run_queries.py
+
+      - name: Run unit tests (if implemented)
+        run: |
+          # pytest tests/ --cov=etl --cov-report=xml
+          echo "Unit tests would run here"
+
+      - name: Upload database artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: movies-database
+          path: movies.db
+          retention-days: 7
+
+  security:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Run security scan
+        run: |
+          pip install bandit
+          bandit -r . -f json -o bandit-report.json || true
+
+      - name: Check for secrets
+        run: |
+          pip install detect-secrets
+          detect-secrets scan --baseline .secrets.baseline || true
